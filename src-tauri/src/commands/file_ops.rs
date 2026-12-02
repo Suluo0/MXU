@@ -525,8 +525,28 @@ pub fn check_exe_path() -> Option<String> {
         }
     }
 
-    // 检查是否在临时目录
-    // 常见的临时目录特征
+    if has_temp_directory_indicator(&path_str) {
+        return Some("temp".to_string());
+    }
+
+    // 检查系统临时目录
+    if let Ok(temp_dir) = std::env::var("TEMP") {
+        let temp_lower = temp_dir.to_lowercase();
+        if path_str.starts_with(&temp_lower) {
+            return Some("temp".to_string());
+        }
+    }
+    if let Ok(tmp_dir) = std::env::var("TMP") {
+        let tmp_lower = tmp_dir.to_lowercase();
+        if path_str.starts_with(&tmp_lower) {
+            return Some("temp".to_string());
+        }
+    }
+
+    None
+}
+
+fn has_temp_directory_indicator(lowercase_path: &str) -> bool {
     let temp_indicators = [
         "\\temp\\",
         "/temp/",
@@ -561,36 +581,14 @@ pub fn check_exe_path() -> Option<String> {
         // 迅雷下载临时目录
         "\\thundernetwork",
         "\\xunlei\\downloads\\.tmp",
-        // QQ/微信 文件临时目录
-        "\\tencent\\qq\\temp",
-        "\\tencent files\\",
-        "\\weixin files\\",
         // 通用临时目录特征
         "\\temp_",
         "\\.tmp\\",
     ];
 
-    for indicator in &temp_indicators {
-        if path_str.contains(indicator) {
-            return Some("temp".to_string());
-        }
-    }
-
-    // 检查系统临时目录
-    if let Ok(temp_dir) = std::env::var("TEMP") {
-        let temp_lower = temp_dir.to_lowercase();
-        if path_str.starts_with(&temp_lower) {
-            return Some("temp".to_string());
-        }
-    }
-    if let Ok(tmp_dir) = std::env::var("TMP") {
-        let tmp_lower = tmp_dir.to_lowercase();
-        if path_str.starts_with(&tmp_lower) {
-            return Some("temp".to_string());
-        }
-    }
-
-    None
+    // QQ 的 Temp 本身也可能是运行目录，其子目录由上面的 \temp\ 匹配。
+    lowercase_path.ends_with(r"\tencent\qq\temp")
+        || temp_indicators.iter().any(|p| lowercase_path.contains(p))
 }
 
 /// 为文件设置可执行权限（仅 Unix 系统）
@@ -966,6 +964,32 @@ fn parse_export_timestamp(dir_name: &str) -> Option<String> {
 mod tests {
     use super::*;
     use std::io::{Cursor, Read};
+
+    #[test]
+    fn chat_downloads_are_not_temp_directories() {
+        for path in [
+            r"D:\Tencent Files\123456\FileRecv\MaaEnd",
+            r"D:\Weixin Files\wxid_example\FileStorage\File\MaaEnd",
+            r"D:\Tencent\QQ\Templates\MaaEnd",
+        ] {
+            assert!(
+                !has_temp_directory_indicator(&path.to_lowercase()),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn temp_directories_inside_chat_data_are_still_detected() {
+        for path in [
+            r"D:\Tencent\QQ\Temp",
+            r"D:\Tencent\QQ\Temp\MaaEnd",
+            r"D:\Tencent Files\123456\Temp\MaaEnd",
+            r"D:\Tencent Files\123456\FileRecv\7zO1234\MaaEnd",
+        ] {
+            assert!(has_temp_directory_indicator(&path.to_lowercase()), "{path}");
+        }
+    }
 
     struct TestDir(PathBuf);
 
